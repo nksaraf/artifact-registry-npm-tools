@@ -16,6 +16,40 @@ const {GoogleAuth} = require('google-auth-library');
 const util = require('util');
 const exec = util.promisify(require('child_process').exec);
 const {logger} = require('./logger');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+/**
+ * If GOOGLE_APPLICATION_CREDENTIALS_BASE64 is set, decode it and create a temporary
+ * service account file, then set GOOGLE_APPLICATION_CREDENTIALS to point to it.
+ *
+ * @return {!Promise<void>}
+ */
+async function setupBase64Credentials() {
+  const base64Creds = process.env.GOOGLE_APPLICATION_CREDENTIALS_BASE64;
+  if (!base64Creds) {
+    return;
+  }
+
+  try {
+    logger.log('Decoding base64 service account credentials...');
+    const decodedCreds = Buffer.from(base64Creds, 'base64').toString('utf-8');
+    
+    // Create a temporary file for the service account
+    const tempDir = os.tmpdir();
+    const tempFilePath = path.join(tempDir, `gcp-service-account-${Date.now()}.json`);
+    
+    await fs.promises.writeFile(tempFilePath, decodedCreds, 'utf-8');
+    
+    // Set the environment variable to point to the temporary file
+    process.env.GOOGLE_APPLICATION_CREDENTIALS = tempFilePath;
+    logger.log(`Service account credentials written to temporary file: ${tempFilePath}`);
+  } catch (err) {
+    throw new Error(`Failed to decode and setup base64 credentials: ${err.message}`);
+  }
+}
+
 
 /**
  * Automatically choose the right client credentials based on the environment.
@@ -23,6 +57,8 @@ const {logger} = require('./logger');
  * @return {!Promise<string>} cred Encrypted access token.
  */
 async function getCreds() {
+  // Handle base64 encoded credentials if provided
+  await setupBase64Credentials();
   try {
     logger.log(`Retrieving application default credentials...`)
     const creds = await getApplicationDefaultCredentials();
